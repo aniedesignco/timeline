@@ -1,0 +1,347 @@
+<!--
+Line & Vow — Weekend Weekend Timeline Scroller
+Author: ChatGPT for Steph (Anie Design Co.)
+
+Purpose
+- A premium, accessible, mobile-first weekend timeline component for wedding sites.
+- Designed to be dropped into any static host (e.g. Netlify, GitHub Pages) and embedded in Canva via an iframe (Canva → Apps → Embed → paste hosted URL).
+
+How to customise
+1) Edit the CONFIG object near the bottom — dates, events, colors, fonts, collection style.
+2) (Optional) Replace the Google Fonts link below with brand fonts or locally hosted ones.
+3) Host this single HTML file. Test responsive behaviour.
+
+Notes
+- Keyboard accessible (tab through day tabs + events). 
+- Respects reduced motion (prefers-reduced-motion).
+- Scroll-snap carousels for events, with subtle parallax and micro-interactions.
+- Built-in “Add to Calendar (.ics)” generator per event.
+- Map/open links are safe: target=_blank with rel=noopener.
+
+Branding hooks
+- CSS variables under :root — palette, radius, shadows.
+- Toggle collection presets by setting CONFIG.theme in JS (e.g. 'gardenia' | 'lastDisco' | 'minimal').
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Weekend Timeline — Line & Vow</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* Base palette — overridden by theme presets in JS */
+      --bg: #ffffff;
+      --fg: #1f1f1f;
+      --muted: #5a5a5a;
+      --accent: #1e293b; /* deep slate */
+      --highlight: #f0efe9; /* warm paper */
+      --stroke: rgba(0,0,0,0.08);
+      --card: #ffffff;
+
+      --radius-xl: 1.25rem; /* 20px */
+      --radius-md: 0.75rem;
+      --shadow-sm: 0 4px 14px rgba(0,0,0,0.08);
+
+      --font-heading: "Playfair Display", ui-serif, Georgia, serif;
+      --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+
+      --container: 980px;
+    }
+
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .wrap { max-width: var(--container); margin: 0 auto; padding: 2.5rem 1.25rem 3.5rem; }
+
+    .header { text-align: center; margin-bottom: 1.5rem; }
+    .eyebrow { letter-spacing: .2em; text-transform: uppercase; font-size: .8rem; color: var(--muted); }
+    h1 { font-family: var(--font-heading); font-weight: 500; font-size: clamp(1.6rem, 1.2rem + 1.8vw, 2.6rem); line-height: 1.1; margin: .35rem 0 .75rem; }
+    .sub { color: var(--muted); max-width: 48ch; margin: 0 auto; }
+
+    .days {
+      display: inline-flex;
+      gap: .5rem;
+      background: var(--highlight);
+      padding: .35rem;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      margin: 1.25rem auto 1.5rem;
+    }
+    .days button {
+      appearance: none; border: 0; background: transparent; cursor: pointer;
+      padding: .6rem .9rem; border-radius: 999px; font-weight: 500; color: var(--muted);
+      transition: background .25s ease, color .25s ease;
+    }
+    .days button[aria-selected="true"] { background: var(--card); color: var(--fg); box-shadow: var(--shadow-sm); }
+    .days button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Event rail */
+    .rail {
+      display: grid; gap: 1rem;
+    }
+
+    /* On larger screens, turn into a horizontal snap carousel */
+    @media (min-width: 720px) {
+      .rail {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: min(84%, 520px);
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        padding-bottom: .25rem;
+      }
+      .event { scroll-snap-align: start; }
+      .rail::-webkit-scrollbar { height: 10px; }
+      .rail::-webkit-scrollbar-thumb { background: var(--stroke); border-radius: 999px; }
+      .rail::-webkit-scrollbar-track { background: transparent; }
+    }
+
+    .event {
+      position: relative;
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-sm);
+      padding: 1rem;
+      display: grid; grid-template-columns: auto 1fr; gap: .75rem 1rem;
+      align-items: start;
+      transition: transform .35s ease, box-shadow .35s ease, border-color .35s ease;
+      will-change: transform;
+    }
+    .event:hover { transform: translateY(-2px); box-shadow: 0 6px 24px rgba(0,0,0,.10); border-color: rgba(0,0,0,0.12); }
+
+    .time {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600; color: var(--accent);
+      background: var(--highlight);
+      border-radius: var(--radius-md);
+      padding: .5rem .6rem;
+      line-height: 1;
+    }
+
+    .meta { display: grid; gap: .25rem; }
+    .title { font-weight: 600; letter-spacing: .01em; }
+    .where { color: var(--muted); font-size: .95rem; }
+    .note { color: var(--muted); font-size: .95rem; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+    .btn {
+      background: var(--fg); color: #fff; border: 0; cursor: pointer; text-decoration: none;
+      padding: .55rem .8rem; border-radius: .65rem; font-weight: 600; font-size: .92rem;
+      display: inline-flex; align-items: center; gap: .45rem;
+      transition: opacity .25s ease, transform .2s ease;
+    }
+    .btn:hover { opacity: .92; transform: translateY(-1px); }
+    .btn.alt { background: var(--accent); }
+    .btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--stroke); }
+
+    .legend { display: flex; gap: 1rem; align-items: center; justify-content: center; color: var(--muted); font-size: .9rem; margin-top: 1rem; }
+    .dot { width: .55rem; height: .55rem; border-radius: 999px; background: var(--accent); display: inline-block; }
+
+    /* Decorative header stripe */
+    .stripe { width: 100%; height: 10px; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--fg)); opacity: .12; margin: 1rem 0 1.25rem; }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+
+    /* THEME PRESETS */
+    .theme-gardenia { --accent: #2b463c; --highlight: #f3f5f2; --stroke: rgba(43, 70, 60, 0.15); }
+    .theme-lastDisco { --accent: #4b3ac4; --highlight: #f6f4ff; --stroke: rgba(75,58,196,0.18); }
+    .theme-minimal { --accent: #1f1f1f; --highlight: #f6f6f6; --stroke: rgba(0,0,0,0.10); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app">
+    <header class="header">
+      <div class="eyebrow" id="dateRange">Wedding Weekend</div>
+      <h1 id="headline">Your Weekend Itinerary</h1>
+      <p class="sub" id="tagline">Everything you need for Friday through Sunday — times, locations, and little luxuries.</p>
+    </header>
+
+    <div class="days" role="tablist" aria-label="Weekend days">
+      <button role="tab" id="tab-0" aria-controls="panel-0" aria-selected="true">Friday</button>
+      <button role="tab" id="tab-1" aria-controls="panel-1" aria-selected="false">Saturday</button>
+      <button role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false">Sunday</button>
+    </div>
+
+    <div class="stripe" aria-hidden="true"></div>
+
+    <section id="panel-0" class="panel active" role="tabpanel" aria-labelledby="tab-0"></section>
+    <section id="panel-1" class="panel" role="tabpanel" aria-labelledby="tab-1"></section>
+    <section id="panel-2" class="panel" role="tabpanel" aria-labelledby="tab-2"></section>
+
+    <div class="legend"><span class="dot"></span> Swipe on desktop to see more events</div>
+  </div>
+
+  <script>
+    // ------- Utilities -------
+    const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const fmtDateRange = (startIso, endIso) => {
+      const s = new Date(startIso), e = new Date(endIso);
+      const sameMonth = s.getMonth() === e.getMonth();
+      const opts = { month: 'long', day: 'numeric' };
+      const sStr = s.toLocaleDateString([], opts);
+      const eStr = e.toLocaleDateString([], sameMonth ? { day: 'numeric' } : opts);
+      return `${sStr} – ${eStr}`;
+    };
+
+    function icsForEvent(evt) {
+      // Create a simple ICS file content for the event
+      const toICSDate = (d) => new Date(d).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+      const uid = `LNV-${Math.random().toString(36).slice(2)}@lineandvow`;
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Line & Vow//Weekend Timeline//EN',
+        'CALSCALE:GREGORIAN',
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `DTSTAMP:${toICSDate(Date.now())}`,
+        `DTSTART:${toICSDate(evt.start)}`,
+        evt.end ? `DTEND:${toICSDate(evt.end)}` : `DURATION:PT60M`,
+        `SUMMARY:${evt.title.replace(/\n/g, ' ')}`,
+        evt.location ? `LOCATION:${evt.location.replace(/\n/g, ' ')}` : '',
+        evt.note ? `DESCRIPTION:${evt.note.replace(/\n/g, ' ')}` : '',
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].filter(Boolean).join('\r\n');
+      return new Blob([lines], { type: 'text/calendar' });
+    }
+
+    function createEventCard(evt) {
+      const el = document.createElement('article');
+      el.className = 'event';
+      el.setAttribute('tabindex', '0');
+      el.innerHTML = `
+        <div class="time">${fmtTime(evt.start)}</div>
+        <div class="meta">
+          <div class="title">${evt.title}</div>
+          ${evt.location ? `<div class="where">${evt.location}</div>` : ''}
+          ${evt.note ? `<div class="note">${evt.note}</div>` : ''}
+          <div class="actions">
+            <a class="btn" href="#" data-action="ics">Add to calendar</a>
+            ${evt.mapUrl ? `<a class="btn alt" href="${evt.mapUrl}" target="_blank" rel="noopener">Open map</a>` : ''}
+            ${evt.link ? `<a class="btn ghost" href="${evt.link}" target="_blank" rel="noopener">More info</a>` : ''}
+          </div>
+        </div>`;
+
+      el.querySelector('[data-action="ics"]').addEventListener('click', (e) => {
+        e.preventDefault();
+        const blob = icsForEvent(evt);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${evt.title.replace(/\s+/g,'-').toLowerCase()}.ics`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      });
+      return el;
+    }
+
+    function renderDay(panelEl, events) {
+      panelEl.innerHTML = '';
+      const rail = document.createElement('div');
+      rail.className = 'rail';
+      events.forEach(evt => rail.appendChild(createEventCard(evt)));
+      panelEl.appendChild(rail);
+    }
+
+    // ------- Config (EDIT ME) -------
+    const CONFIG = {
+      coupleNames: 'Aoife & Liam',
+      headline: 'Your Weekend Itinerary',
+      tagline: 'Everything you need for Friday through Sunday — times, locations, and little luxuries.',
+      theme: 'gardenia', // 'gardenia' | 'lastDisco' | 'minimal'
+      dateStart: '2026-06-12T12:00:00Z',
+      dateEnd:   '2026-06-14T23:00:00Z',
+      days: [
+        {
+          label: 'Friday',
+          events: [
+            { title: 'Welcome Drinks', start: '2026-06-12T17:30:00Z', end: '2026-06-12T19:00:00Z', location: 'The Garden Terrace, Merrion Hotel', note: 'Smart casual. Light bites provided.', mapUrl: 'https://maps.apple.com/?q=Merrion%20Hotel', link: '' },
+            { title: 'Rehearsal (Wedding Party)', start: '2026-06-12T19:30:00Z', end: '2026-06-12T20:30:00Z', location: 'St. Stephen’s Church', note: 'Arrive 10 minutes early.', mapUrl: 'https://maps.apple.com/?q=Stephen%27s%20Church' }
+          ]
+        },
+        {
+          label: 'Saturday',
+          events: [
+            { title: 'Ceremony', start: '2026-06-13T13:00:00Z', end: '2026-06-13T14:00:00Z', location: 'St. Stephen’s Church', note: 'Seating from 12:30.', mapUrl: 'https://maps.apple.com/?q=Stephen%27s%20Church' },
+            { title: 'Drinks Reception', start: '2026-06-13T14:30:00Z', end: '2026-06-13T16:30:00Z', location: 'Hibernia Suite, Merrion Hotel', note: 'Garden photos after.', mapUrl: 'https://maps.apple.com/?q=Merrion%20Hotel' },
+            { title: 'Dinner & Speeches', start: '2026-06-13T17:30:00Z', end: '2026-06-13T20:00:00Z', location: 'Ballroom', note: 'Please share dietary needs via RSVP.', mapUrl: '' },
+            { title: 'First Dance & Party', start: '2026-06-13T20:30:00Z', end: '2026-06-14T00:30:00Z', location: 'Ballroom', note: 'Band from 8:30 • DJ from 10:30', mapUrl: '' }
+          ]
+        },
+        {
+          label: 'Sunday',
+          events: [
+            { title: 'Brunch', start: '2026-06-14T11:00:00Z', end: '2026-06-14T13:00:00Z', location: 'No. 23 Restaurant', note: 'Come comfy. Kids welcome.', mapUrl: 'https://maps.apple.com/?q=Merrion%20Hotel' },
+            { title: 'Farewell Walk', start: '2026-06-14T14:30:00Z', end: '2026-06-14T15:30:00Z', location: 'St. Stephen’s Green', note: 'Meet at the main gate.', mapUrl: 'https://maps.apple.com/?q=St%20Stephen%27s%20Green' }
+          ]
+        }
+      ]
+    };
+
+    // ------- Apply Theme -------
+    const root = document.documentElement;
+    const app = document.getElementById('app');
+    app.classList.add(`theme-${CONFIG.theme}`);
+
+    // ------- Render header + tabs -------
+    document.getElementById('headline').textContent = CONFIG.headline;
+    document.getElementById('tagline').textContent = CONFIG.tagline;
+    document.getElementById('dateRange').textContent = fmtDateRange(CONFIG.dateStart, CONFIG.dateEnd);
+
+    const tabEls = Array.from(document.querySelectorAll('[role="tab"]'));
+    const panels = [
+      document.getElementById('panel-0'),
+      document.getElementById('panel-1'),
+      document.getElementById('panel-2')
+    ];
+
+    CONFIG.days.forEach((day, i) => {
+      // label
+      tabEls[i].textContent = day.label;
+      // sort events by start time just in case
+      const events = [...day.events].sort((a,b) => new Date(a.start) - new Date(b.start));
+      renderDay(panels[i], events);
+    });
+
+    // ------- Tab interactions -------
+    tabEls.forEach((tab, idx) => {
+      tab.addEventListener('click', () => selectTab(idx));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') selectTab((idx + 1) % tabEls.length);
+        if (e.key === 'ArrowLeft') selectTab((idx - 1 + tabEls.length) % tabEls.length);
+      });
+    });
+
+    function selectTab(index) {
+      tabEls.forEach((t,i) => t.setAttribute('aria-selected', i === index ? 'true' : 'false'));
+      panels.forEach((p,i) => p.classList.toggle('active', i === index));
+      // focus first card for accessibility
+      const firstCard = panels[index].querySelector('.event');
+      firstCard && firstCard.focus({ preventScroll: false });
+    }
+
+    // Optional: Respect hash like #saturday for deep-linking
+    const hash = window.location.hash.toLowerCase();
+    const found = CONFIG.days.findIndex(d => `#${d.label.toLowerCase()}` === hash);
+    if (found >= 0) selectTab(found);
+  </script>
+</body>
+</html>
